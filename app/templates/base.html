@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Labour Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .status-badge {
+            @apply px-2 py-1 text-xs font-semibold rounded-full;
+        }
+        .status-pending { @apply bg-yellow-100 text-yellow-800; }
+        .status-accepted { @apply bg-blue-100 text-blue-800; }
+        .status-in_progress { @apply bg-purple-100 text-purple-800; }
+        .status-completed { @apply bg-green-100 text-green-800; }
+        .status-paid { @apply bg-indigo-100 text-indigo-800; }
+        .status-cancelled { @apply bg-red-100 text-red-800; }
+    </style>
+</head>
+<body class="bg-gray-100">
+    <nav class="bg-blue-800 text-white shadow-lg">
+        <div class="container mx-auto px-6 py-4 flex justify-between items-center">
+            <div class="text-xl font-bold">
+                <i class="fas fa-briefcase mr-2"></i> Labour Management
+            </div>
+            <div id="navLinks" class="space-x-4"></div>
+        </div>
+    </nav>
+
+    <div class="container mx-auto px-6 py-8" id="appContent"></div>
+
+    <script>
+        let token = sessionStorage.getItem('access_token');
+        let userType = sessionStorage.getItem('user_type');
+        let userId = sessionStorage.getItem('user_id');
+
+        async function apiCall(url, method = 'GET', data = null) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const options = { method, headers };
+            if (data) options.body = JSON.stringify(data);
+            const response = await fetch(url, options);
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || 'Request failed');
+            }
+            return response.json();
+        }
+
+        // ---------- AUTH ----------
+        function showLogin() {
+            document.getElementById('appContent').innerHTML = `
+                <div class="max-w-md mx-auto bg-white rounded-lg shadow-md p-8">
+                    <h2 class="text-2xl font-bold mb-6 text-center">Login</h2>
+                    <div id="loginError" class="hidden bg-red-100 text-red-700 p-2 rounded mb-4"></div>
+                    <form onsubmit="handleLogin(event)">
+                        <input type="text" id="username" placeholder="Username" class="w-full p-2 border rounded mb-3" required>
+                        <input type="password" id="password" placeholder="Password" class="w-full p-2 border rounded mb-4" required>
+                        <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700">Login</button>
+                    </form>
+                    <p class="text-center mt-4">New user? <a href="#" onclick="showRegister()" class="text-blue-600">Register</a></p>
+                </div>
+            `;
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const formData = new URLSearchParams();
+            formData.append('username', username);
+            formData.append('password', password);
+            try {
+                const res = await fetch('/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    sessionStorage.setItem('access_token', data.access_token);
+                    sessionStorage.setItem('user_type', data.user_type);
+                    sessionStorage.setItem('user_id', data.user_id);
+                    token = data.access_token;
+                    userType = data.user_type;
+                    userId = data.user_id;
+                    updateNavigation();
+                } else {
+                    const err = await res.json();
+                    document.getElementById('loginError').innerText = err.detail || 'Login failed';
+                    document.getElementById('loginError').classList.remove('hidden');
+                }
+            } catch (err) {
+                document.getElementById('loginError').innerText = err.message;
+                document.getElementById('loginError').classList.remove('hidden');
+            }
+        }
+
+        function showRegister() {
+            document.getElementById('appContent').innerHTML = `
+                <div class="max-w-md mx-auto bg-white rounded-lg shadow-md p-8">
+                    <h2 class="text-2xl font-bold mb-6 text-center">Register</h2>
+                    <div id="regError" class="hidden bg-red-100 text-red-700 p-2 rounded mb-4"></div>
+                    <form onsubmit="handleRegister(event)">
+                        <input type="text" id="regUsername" placeholder="Username" class="w-full p-2 border rounded mb-3" required>
+                        <input type="email" id="regEmail" placeholder="Email" class="w-full p-2 border rounded mb-3" required>
+                        <input type="text" id="regFullname" placeholder="Full Name" class="w-full p-2 border rounded mb-3" required>
+                        <select id="regType" class="w-full p-2 border rounded mb-3">
+                            <option value="worker">Worker - Offer services</option>
+                            <option value="client">Client - Hire workers</option>
+                        </select>
+                        <input type="tel" id="regPhone" placeholder="Phone (optional)" class="w-full p-2 border rounded mb-3">
+                        <input type="password" id="regPassword" placeholder="Password (min 6)" class="w-full p-2 border rounded mb-4" required>
+                        <button type="submit" class="w-full bg-green-600 text-white py-2 rounded hover:bg-green-700">Register</button>
+                    </form>
+                    <p class="text-center mt-4">Already have an account? <a href="#" onclick="showLogin()" class="text-blue-600">Login</a></p>
+                </div>
+            `;
+        }
+
+        async function handleRegister(e) {
+            e.preventDefault();
+            const userData = {
+                username: document.getElementById('regUsername').value,
+                email: document.getElementById('regEmail').value,
+                full_name: document.getElementById('regFullname').value,
+                user_type: document.getElementById('regType').value,
+                phone: document.getElementById('regPhone').value,
+                password: document.getElementById('regPassword').value
+            };
+            try {
+                const res = await fetch('/auth/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(userData)
+                });
+                if (res.ok) {
+                    alert('Registration successful! Please login.');
+                    showLogin();
+                } else {
+                    const err = await res.json();
+                    document.getElementById('regError').innerText = err.detail || 'Registration failed';
+                    document.getElementById('regError').classList.remove('hidden');
+                }
+            } catch (err) {
+                document.getElementById('regError').innerText = err.message;
+                document.getElementById('regError').classList.remove('hidden');
+            }
+        }
+
+        function logout() {
+            sessionStorage.clear();
+            token = null;
+            userType = null;
+            userId = null;
+            updateNavigation();
+        }
+
+        function updateNavigation() {
+            const nav = document.getElementById('navLinks');
+            if (!token) {
+                nav.innerHTML = `<a href="#" onclick="showLogin()" class="hover:text-blue-200">Login</a>
+                                 <a href="#" onclick="showRegister()" class="hover:text-blue-200">Register</a>`;
+                showLogin();
+                return;
+            }
+            if (userType === 'admin') {
+                nav.innerHTML = `<a href="#" onclick="renderAdminDashboard()" class="hover:text-blue-200">Dashboard</a>
+                                 <a href="#" onclick="renderAdminUsers()" class="hover:text-blue-200">Users</a>
+                                 <a href="#" onclick="renderAdminJobs()" class="hover:text-blue-200">Jobs</a>
+                                 <a href="#" onclick="renderCreateAdminForm()" class="hover:text-blue-200">Create Admin</a>
+                                 <a href="#" onclick="logout()" class="hover:text-blue-200">Logout</a>`;
+                renderAdminDashboard();
+            } else if (userType === 'worker') {
+                nav.innerHTML = `<a href="#" onclick="renderWorkerDashboard()" class="hover:text-blue-200">Dashboard</a>
+                                 <a href="#" onclick="renderPostJobForm()" class="hover:text-blue-200">Post Service</a>
+                                 <a href="#" onclick="renderWorkerJobs()" class="hover:text-blue-200">My Jobs</a>
+                                 <a href="#" onclick="logout()" class="hover:text-blue-200">Logout</a>`;
+                renderWorkerDashboard();
+            } else if (userType === 'client') {
+                nav.innerHTML = `<a href="#" onclick="renderClientDashboard()" class="hover:text-blue-200">Dashboard</a>
+                                 <a href="#" onclick="renderBrowseWorkers()" class="hover:text-blue-200">Find Workers</a>
+                                 <a href="#" onclick="renderClientHires()" class="hover:text-blue-200">My Hires</a>
+                                 <a href="#" onclick="logout()" class="hover:text-blue-200">Logout</a>`;
+                renderClientDashboard();
+            }
+        }
+
+        // ==================== ADMIN ====================
+        async function renderAdminDashboard() {
+            try {
+                const stats = await apiCall('/admin/dashboard/stats');
+                document.getElementById('appContent').innerHTML = `
+                    <div class="bg-white rounded-lg shadow p-6">
+                        <h1 class="text-3xl font-bold mb-6">Admin Dashboard</h1>
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div class="bg-blue-100 p-4 rounded"><p class="text-sm">Total Users</p><p class="text-2xl font-bold">${stats.total_users}</p></div>
+                            <div class="bg-green-100 p-4 rounded"><p class="text-sm">Workers</p><p class="text-2xl font-bold">${stats.total_workers}</p></div>
+                            <div class="bg-purple-100 p-4 rounded"><p class="text-sm">Clients</p><p class="text-2xl font-bold">${stats.total_clients}</p></div>
+                            <div class="bg-yellow-100 p-4 rounded"><p class="text-sm">Revenue (10% commission)</p><p class="text-2xl font-bold">$${stats.total_revenue}</p></div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) { showError(err.message); }
+        }
+
+        async function renderAdminUsers() {
+            try {
+                const users = await apiCall('/admin/users');
+                let html = `<div class="bg-white rounded-lg shadow p-6"><h2 class="text-2xl font-bold mb-4">All Users</h2>
+                            <div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-gray-50"><tr><th>Username</th><th>Email</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead><tbody>`;
+                for (const u of users) {
+                    html += `<tr><td class="border px-4 py-2">${u.username}</td>
+                            <td class="border px-4 py-2">${u.email}</td>
+                            <td class="border px-4 py-2">${u.user_type}</td>
+                            <td class="border px-4 py-2">${u.is_blocked ? 'Blocked' : 'Active'}</td>
+                            <td class="border px-4 py-2">
+                                <button onclick="toggleBlock(${u.id}, ${u.is_blocked})" class="text-blue-600 mr-2">${u.is_blocked ? 'Unblock' : 'Block'}</button>
+                                <button onclick="deleteUser(${u.id})" class="text-red-600">Delete</button>
+                            </td></tr>`;
+                }
+                html += `</tbody></table></div></div>`;
+                document.getElementById('appContent').innerHTML = html;
+            } catch (err) { showError(err.message); }
+        }
+
+        async function renderAdminJobs() {
+            try {
+                const jobs = await apiCall('/admin/jobs');
+                let html = `<div class="bg-white rounded-lg shadow p-6"><h2 class="text-2xl font-bold mb-4">All Jobs</h2>
+                            <div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-gray-50"><tr><th>Title</th><th>Worker</th><th>Client</th><th>Status</th><th>Amount</th></tr></thead><tbody>`;
+                for (const j of jobs) {
+                    html += `<tr><td class="border px-4 py-2">${j.title}</td>
+                            <td class="border px-4 py-2">${j.worker?.username || 'N/A'}</td>
+                            <td class="border px-4 py-2">${j.client?.username || 'N/A'}</td>
+                            <td class="border px-4 py-2"><span class="status-badge status-${j.status}">${j.status}</span></td>
+                            <td class="border px-4 py-2">$${j.total_amount}</td></tr>`;
+                }
+                html += `</tbody></table></div></div>`;
+                document.getElementById('appContent').innerHTML = html;
+            } catch (err) { showError(err.message); }
+        }
+
+        function renderCreateAdminForm() {
+            document.getElementById('appContent').innerHTML = `
+                <div class="max-w-md mx-auto bg-white rounded-lg shadow p-6">
+                    <h2 class="text-2xl font-bold mb-4">Create New Admin User</h2>
+                    <div id="adminErr" class="hidden bg-red-100 text-red-700 p-2 rounded mb-4"></div>
+                    <form onsubmit="createAdmin(event)">
+                        <input type="text" id="adminUser" placeholder="Username" class="w-full p-2 border rounded mb-3" required>
+                        <input type="email" id="adminEmail" placeholder="Email" class="w-full p-2 border rounded mb-3" required>
+                        <input type="text" id="adminFullname" placeholder="Full Name" class="w-full p-2 border rounded mb-3" required>
+                        <input type="tel" id="adminPhone" placeholder="Phone" class="w-full p-2 border rounded mb-3">
+                        <input type="password" id="adminPass" placeholder="Password" class="w-full p-2 border rounded mb-4" required>
+                        <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded">Create Admin</button>
+                    </form>
+                </div>
+            `;
+        }
+
+        async function createAdmin(e) {
+            e.preventDefault();
+            const data = {
+                username: document.getElementById('adminUser').value,
+                email: document.getElementById('adminEmail').value,
+                full_name: document.getElementById('adminFullname').value,
+                user_type: 'admin',
+                phone: document.getElementById('adminPhone').value,
+                password: document.getElementById('adminPass').value
+            };
+            try {
+                await apiCall('/admin/users/admin', 'POST', data);
+                alert('Admin user created successfully!');
+                renderAdminUsers();
+            } catch (err) {
+                document.getElementById('adminErr').innerText = err.message;
+                document.getElementById('adminErr').classList.remove('hidden');
+            }
+        }
+
+        window.toggleBlock = async (id, blocked) => {
+            const endpoint = blocked ? `/admin/users/${id}/unblock` : `/admin/users/${id}/block`;
+            await apiCall(endpoint, 'PUT');
+            renderAdminUsers();
+        };
+        window.deleteUser = async (id) => {
+            if (confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
+                await apiCall(`/admin/users/${id}`, 'DELETE');
+                renderAdminUsers();
+            }
+        };
+
+        // ==================== WORKER ====================
+        async function renderWorkerDashboard() {
+            try {
+                const stats = await apiCall('/worker/dashboard/stats');
+                document.getElementById('appContent').innerHTML = `
+                    <div class="bg-white rounded-lg shadow p-6">
+                        <h1 class="text-3xl font-bold mb-6">Worker Dashboard</h1>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="bg-blue-100 p-4 rounded"><p class="text-sm">Total Earned</p><p class="text-2xl font-bold">$${stats.total_earned}</p></div>
+                            <div class="bg-green-100 p-4 rounded"><p class="text-sm">Hours Worked</p><p class="text-2xl font-bold">${stats.total_hours_worked}</p></div>
+                            <div class="bg-purple-100 p-4 rounded"><p class="text-sm">Rating</p><p class="text-2xl font-bold">${stats.rating}</p></div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) { showError(err.message); }
+        }
+
+        function renderPostJobForm() {
+            document.getElementById('appContent').innerHTML = `
+                <div class="max-w-2xl mx-auto bg-white rounded-lg shadow p-6">
+                    <h2 class="text-2xl font-bold mb-4">Post a Service Offer</h2>
+                    <div id="postErr" class="hidden bg-red-100 text-red-700 p-2 rounded mb-4"></div>
+                    <form onsubmit="postJobOffer(event)">
+                        <input type="text" id="title" placeholder="Title" class="w-full p-2 border rounded mb-3" required>
+                        <textarea id="desc" placeholder="Description" rows="3" class="w-full p-2 border rounded mb-3" required></textarea>
+                        <input type="text" id="location" placeholder="Area / Location" class="w-full p-2 border rounded mb-3" required>
+                        <input type="number" step="0.5" id="hours" placeholder="Hours required" class="w-full p-2 border rounded mb-3" required>
+                        <input type="number" step="0.01" id="rate" placeholder="Hourly rate ($)" class="w-full p-2 border rounded mb-3" required>
+                        <select id="cat" class="w-full p-2 border rounded mb-4">
+                            <option value="1">Plumbing</option><option value="2">Electrical</option><option value="3">Carpentry</option>
+                            <option value="4">Painting</option><option value="5">Cleaning</option><option value="6">Gardening</option>
+                            <option value="7">Masonry</option><option value="8">HVAC</option><option value="9">Roofing</option><option value="10">Moving</option>
+                        </select>
+                        <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded">Post Offer</button>
+                    </form>
+                </div>
+            `;
+        }
+
+        async function postJobOffer(e) {
+            e.preventDefault();
+            const data = {
+                title: document.getElementById('title').value,
+                description: document.getElementById('desc').value,
+                location: document.getElementById('location').value,
+                hours_required: parseFloat(document.getElementById('hours').value),
+                hourly_rate: parseFloat(document.getElementById('rate').value),
+                category_id: parseInt(document.getElementById('cat').value)
+            };
+            try {
+                await apiCall('/worker/job-offers', 'POST', data);
+                alert('Service posted successfully!');
+                renderWorkerDashboard();
+            } catch (err) {
+                document.getElementById('postErr').innerText = err.message;
+                document.getElementById('postErr').classList.remove('hidden');
+            }
+        }
+
+        async function renderWorkerJobs() {
+            try {
+                const jobs = await apiCall('/worker/my-offers');
+                let html = `<div class="bg-white rounded-lg shadow p-6"><h2 class="text-2xl font-bold mb-4">My Service Offers</h2>`;
+                if (jobs.length === 0) html += `<p>No offers yet. Click "Post Service" to create one.</p>`;
+                else {
+                    html += `<div class="space-y-4">`;
+                    for (const j of jobs) {
+                        html += `<div class="border p-4 rounded"><h3 class="font-bold text-lg">${j.title}</h3>
+                                <p>${j.description}</p><p>Location: ${j.location}</p><p>Rate: $${j.hourly_rate}/hr, Hours: ${j.hours_required}</p>
+                                <p>Status: <span class="status-badge status-${j.status}">${j.status}</span></p>`;
+                        if (j.client_id) html += `<p class="text-green-600 mt-2">Hired by: ${j.client?.username || 'Client'}</p>`;
+                        if (j.status === 'accepted') html += `<button onclick="startJob(${j.id})" class="mt-2 bg-green-500 text-white px-3 py-1 rounded">Start Job</button>`;
+                        if (j.status === 'in_progress') html += `<button onclick="completeJob(${j.id})" class="mt-2 bg-blue-500 text-white px-3 py-1 rounded">Complete Job</button>`;
+                        html += `</div>`;
+                    }
+                    html += `</div>`;
+                }
+                html += `</div>`;
+                document.getElementById('appContent').innerHTML = html;
+            } catch (err) { showError(err.message); }
+        }
+
+        window.startJob = async (id) => {
+            await apiCall(`/worker/jobs/${id}/start`, 'PUT');
+            alert('Job started');
+            renderWorkerJobs();
+        };
+        window.completeJob = async (id) => {
+            await apiCall(`/worker/jobs/${id}/complete`, 'PUT');
+            alert('Job completed! The client can now pay.');
+            renderWorkerJobs();
+        };
+
+        // ==================== CLIENT ====================
+        async function renderClientDashboard() {
+            try {
+                const stats = await apiCall('/client/dashboard/stats');
+                document.getElementById('appContent').innerHTML = `
+                    <div class="bg-white rounded-lg shadow p-6">
+                        <h1 class="text-3xl font-bold mb-6">Client Dashboard</h1>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="bg-blue-100 p-4 rounded"><p class="text-sm">Total Hires</p><p class="text-2xl font-bold">${stats.total_jobs}</p></div>
+                            <div class="bg-green-100 p-4 rounded"><p class="text-sm">Completed Jobs</p><p class="text-2xl font-bold">${stats.completed_jobs}</p></div>
+                            <div class="bg-yellow-100 p-4 rounded"><p class="text-sm">Total Spent</p><p class="text-2xl font-bold">$${stats.total_spent}</p></div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) { showError(err.message); }
+        }
+
+        async function renderBrowseWorkers() {
+            try {
+                const jobs = await apiCall('/client/available-workers');
+                if (jobs.length === 0) {
+                    document.getElementById('appContent').innerHTML = `<div class="bg-white p-6 rounded shadow"><p>No workers available at the moment. Check back later.</p></div>`;
+                    return;
+                }
+                let html = `<div class="bg-white rounded-lg shadow p-6"><h2 class="text-2xl font-bold mb-4">Available Workers</h2><div class="grid gap-4">`;
+                for (const j of jobs) {
+                    html += `<div class="border p-4 rounded shadow-sm"><h3 class="text-xl font-semibold">${j.title}</h3>
+                            <p class="text-gray-600">${j.description}</p>
+                            <p><i class="fas fa-map-marker-alt"></i> ${j.location}</p>
+                            <p>Rate: $${j.hourly_rate}/hr | Hours: ${j.hours_required} | Total: $${j.total_amount}</p>
+                            <p>Worker: ${j.worker?.username}</p>
+                            <button onclick="hireWorker(${j.id})" class="mt-3 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">Hire</button>
+                        </div>`;
+                }
+                html += `</div></div>`;
+                document.getElementById('appContent').innerHTML = html;
+            } catch (err) { showError(err.message); }
+        }
+
+        window.hireWorker = async (jobId) => {
+            try {
+                await apiCall(`/client/jobs/${jobId}/hire`, 'POST');
+                alert('Worker hired! You can track the job in "My Hires".');
+                renderClientHires();
+            } catch (err) { alert('Error: ' + err.message); }
+        };
+
+        async function renderClientHires() {
+            try {
+                const hires = await apiCall('/client/my-hires');
+                if (!hires || hires.length === 0) {
+                    document.getElementById('appContent').innerHTML = `<div class="bg-white p-6 rounded shadow"><p>You haven't hired anyone yet. <a href="#" onclick="renderBrowseWorkers()" class="text-blue-600">Browse workers</a></p></div>`;
+                    return;
+                }
+                let html = `<div class="bg-white rounded-lg shadow p-6"><h2 class="text-2xl font-bold mb-4">My Hires</h2><div class="space-y-4">`;
+                for (const h of hires) {
+                    let statusClass = `status-${h.status}`;
+                    let actionButton = '';
+                    if (h.status === 'completed') {
+                        actionButton = `<button onclick="payForJob(${h.id}, ${h.total_amount})" class="mt-2 bg-indigo-600 text-white px-3 py-1 rounded">Pay Now</button>`;
+                    }
+                    html += `<div class="border p-4 rounded"><h3 class="font-bold text-lg">${h.title}</h3>
+                            <p>Worker: ${h.worker?.username}</p><p>Total: $${h.total_amount}</p>
+                            <p>Status: <span class="status-badge ${statusClass}">${h.status}</span></p>
+                            ${actionButton}
+                        </div>`;
+                }
+                html += `</div></div>`;
+                document.getElementById('appContent').innerHTML = html;
+            } catch (err) { 
+                console.error(err);
+                showError(err.message); 
+            }
+        }
+
+        window.payForJob = async (jobId, amount) => {
+            const transactionId = 'TXN' + Date.now();
+            const paymentData = {
+                job_id: jobId,
+                amount: amount,
+                payment_method: 'card',
+                transaction_id: transactionId
+            };
+            try {
+                await apiCall(`/client/jobs/${jobId}/pay`, 'POST', paymentData);
+                alert(`Payment successful! Transaction ID: ${transactionId}\nThe worker will now be available again for hire.`);
+                renderClientHires();
+                // Optionally refresh available workers list if user navigates back
+            } catch (err) { alert('Payment failed: ' + err.message); }
+        };
+
+        function showError(msg) {
+            document.getElementById('appContent').innerHTML = `<div class="bg-red-100 border border-red-400 text-red-700 p-4 rounded">${msg}</div>`;
+        }
+
+        updateNavigation();
+    </script>
+</body>
+</html>
